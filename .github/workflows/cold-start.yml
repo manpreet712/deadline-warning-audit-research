@@ -1,0 +1,45 @@
+name: Deadline warning cold-start supplement
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dwa-cold-start-supplement
+  cancel-in-progress: false
+
+jobs:
+  cold-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate frozen design without Docker
+        run: python3 -I -B test_benchmark.py
+      - name: Cache the pinned image
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          docker pull python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+      - name: Collect 30 randomized blocks and verify 120 starts
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=12s 455s python3 -I -B benchmark.py collect results
+          python3 -I -B benchmark.py verify results
+      - name: Retain only the plan and sanitized measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwa-cold-start
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            results/plan.json
+            results/starts.jsonl
+            results/summary.json
+            results/SHA256SUMS
